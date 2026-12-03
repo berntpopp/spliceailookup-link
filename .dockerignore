@@ -2,7 +2,7 @@
 # (GeneFoundry Container & Deployment Hardening Standard v1, rule 4).
 
 # Version control / CI / editor metadata
-.git
+.git/
 .github/
 .gitignore
 .gitattributes
@@ -43,6 +43,10 @@ tests/
 docs/
 scripts/
 data/
+datasets/
+corpus/
+output/
+outputs/
 *.db
 *.sqlite
 *.sqlite3

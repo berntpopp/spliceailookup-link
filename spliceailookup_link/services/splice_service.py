@@ -42,7 +42,6 @@ class SpliceService:
         self._ensembl = ensembl_client or EnsemblVepClient()
         ttl_seconds = max(1, cache_ttl_minutes) * 60
         self._ttl_seconds = ttl_seconds
-        self._cache_size = cache_size
         # Wrap the leaf upstream calls so identical (variant, params) tuples hit
         # the cache instead of the slow, rate-limited Cloud Run services.
         self._score_cached = alru_cache(maxsize=cache_size, ttl=ttl_seconds)(self._score_uncached)
@@ -58,9 +57,6 @@ class SpliceService:
         self._nearest_cached = alru_cache(maxsize=cache_size, ttl=ttl_seconds)(
             self._nearest_uncached
         )
-        # Keys already computed once; used to report cache hit/miss telemetry.
-        self._scored_keys: set[tuple[Any, ...]] = set()
-        self._scored_at: dict[tuple[Any, ...], float] = {}
 
     # ---------------- scoring ----------------
 
@@ -74,8 +70,8 @@ class SpliceService:
         gene_set: str,
         raw: str | None,
         consequence: str | None,
-    ) -> tuple[dict[str, Any], str]:
-        # The fetch time is cached with the payload: a hit reports the original fetch.
+    ) -> tuple[dict[str, Any], str, float]:
+        # The fetch times are cached with the payload: a hit reports the original fetch.
         fetched_at = utc_now()
         payload = await self._scoring.score(
             model=model,  # type: ignore[arg-type]
@@ -87,7 +83,7 @@ class SpliceService:
             raw=raw,
             variant_consequence=consequence,
         )
-        return payload, fetched_at
+        return payload, fetched_at, perf_counter()
 
     async def score(
         self,
@@ -102,30 +98,18 @@ class SpliceService:
         consequence: str | None = None,
     ) -> tuple[dict[str, Any], CallTelemetry]:
         """Return (raw payload, telemetry) for one variant; cached by params."""
-        key = (model, build, variant_id, distance, mask, gene_set, raw, consequence)
-        cached = key in self._scored_keys
         start = perf_counter()
-        payload, fetched_at = await self._score_cached(
+        payload, fetched_at, completed_at = await self._score_cached(
             model, build, variant_id, distance, mask, gene_set, raw, consequence
         )
         record_fetch(fetched_at)
-        elapsed_ms = int((perf_counter() - start) * 1000)
         now = perf_counter()
-        if cached:
-            scored_at = self._scored_at.get(key)
-            age_s = int(now - scored_at) if scored_at is not None else None
-        else:
-            self._scored_keys.add(key)
-            self._scored_at[key] = now
-            age_s = None
-            if len(self._scored_at) > self._cache_size:
-                oldest = next(iter(self._scored_at))
-                self._scored_at.pop(oldest, None)
-                self._scored_keys.discard(oldest)
+        # A fetch that finished before this call began can only have come from the cache.
+        cached = completed_at < start
         return payload, CallTelemetry(
             cache="hit" if cached else "miss",
-            upstream_elapsed_ms=None if cached else elapsed_ms,
-            cache_age_s=age_s,
+            upstream_elapsed_ms=None if cached else int((now - start) * 1000),
+            cache_age_s=int(now - completed_at) if cached else None,
             cache_ttl_s=self._ttl_seconds,
         )
 
@@ -226,7 +210,10 @@ class SpliceService:
         self, chrom: str, pos: int, build: GenomeBuild, max_window: int = 100_000
     ) -> dict[str, Any] | None:
         """Cached nearest-transcript lookup for the not_found enhancement."""
-        return await self._nearest_cached(chrom, pos, build, max_window)
+        nearest = await self._nearest_cached(chrom, pos, build, max_window)
+        if nearest is None:  # Ensembl fault or no transcript: do not pin it for the TTL
+            self._nearest_cached.cache_invalidate(chrom, pos, build, max_window)
+        return nearest
 
     # ---------------- lifecycle ----------------
 

@@ -52,12 +52,25 @@ def _top_delta(transcripts: list[dict[str, Any]]) -> dict[str, Any] | None:
     return {"class": best_class, "score": best_score, "position": best_pos}
 
 
+def strongest_transcript(transcripts: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """The transcript that carries the overall max delta (first on ties, ``{}`` if none).
+
+    Overlapping genes or ``transcripts='all'`` yield several blocks in upstream order,
+    so the gene and headline must follow the reported maximum, not the first block.
+    """
+    return max(transcripts or [{}], key=lambda t: t.get("max_delta_score") or 0.0)
+
+
+def _signed_bp(position: int | None) -> str:
+    return "unknown position" if position is None else f"{position:+d} bp"
+
+
 def _minimal_single_model(result: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {
         "model": result["model"],
         "variant_id": result["variant_id"],
         "genome_build": result["genome_build"],
-        "gene": (result.get("transcripts") or [{}])[0].get("gene"),
+        "gene": strongest_transcript(result.get("transcripts")).get("gene"),
         "max_delta_score": result.get("max_delta_score"),
         "interpretation": {"band": band(result.get("max_delta_score"))},
         "headline": result["headline"],
@@ -168,6 +181,8 @@ def _select_transcripts(
 def _score_signature(t: dict[str, Any]) -> tuple[Any, ...]:
     ds = t.get("delta_scores") or {}
     return (
+        # Overlapping genes often share all-zero scores; merging them would drop a gene.
+        t.get("gene_id") or t.get("gene"),
         t.get("max_delta_score"),
         tuple(sorted((k, v.get("score"), v.get("position")) for k, v in ds.items())),
     )
@@ -379,7 +394,7 @@ def spliceai_headline(shaped: dict[str, Any]) -> str:
     build = shaped.get("genome_build", "")
     if not transcripts:
         return f"SpliceAI ({build}): no transcript scores for {shaped.get('variant_id')}."
-    top = transcripts[0]
+    top = strongest_transcript(transcripts)
     gene = _gene_label(top.get("gene"))
     best_class, best = None, -1.0
     for name, d in (top.get("delta_scores") or {}).items():
@@ -395,7 +410,7 @@ def spliceai_headline(shaped: dict[str, Any]) -> str:
     tail = f"; predicted {aberr.replace('_', ' ')}" if aberr else ""
     return (
         f"SpliceAI ({build}): {gene} — {_strength(best)} {label} "
-        f"(Δ={best:.2f} at {pos:+d} bp){tail}."
+        f"(Δ={best:.2f} at {_signed_bp(pos)}){tail}."
     )
 
 
@@ -503,7 +518,7 @@ def pangolin_headline(shaped: dict[str, Any]) -> str:
     build = shaped.get("genome_build", "")
     if not transcripts:
         return f"Pangolin ({build}): no transcript scores for {shaped.get('variant_id')}."
-    top = transcripts[0]
+    top = strongest_transcript(transcripts)
     gene = _gene_label(top.get("gene"))
     best_class, best = None, -1.0
     for name, d in (top.get("delta_scores") or {}).items():
@@ -514,4 +529,4 @@ def pangolin_headline(shaped: dict[str, Any]) -> str:
         return f"Pangolin ({build}): {gene} — no predicted splicing impact (max Δ=0.00)."
     pos = (top["delta_scores"][best_class] or {}).get("position")
     label = best_class.replace("_", " ")
-    return f"Pangolin ({build}): {gene} — {_strength(best)} {label} (Δ={best:.2f} at {pos:+d} bp)."
+    return f"Pangolin ({build}): {gene} — {_strength(best)} {label} (Δ={best:.2f} at {_signed_bp(pos)})."

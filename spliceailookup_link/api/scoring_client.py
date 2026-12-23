@@ -13,6 +13,7 @@ from typing import Any, Literal
 from spliceailookup_link.api.base_client import (
     BaseHTTPClient,
     DataNotFoundError,
+    SpliceApiError,
     UpstreamInputError,
 )
 from spliceailookup_link.config import GenomeBuild, hg_for_build, settings
@@ -60,8 +61,10 @@ class ScoringClient(BaseHTTPClient):
         if variant_consequence:
             params["variant_consequence"] = variant_consequence
 
-        payload: dict[str, Any] = await self.get_json(self._url(model, build), params)
-        error = payload.get("error") if isinstance(payload, dict) else None
+        payload: Any = await self.get_json(self._url(model, build), params)
+        if not isinstance(payload, dict):
+            raise SpliceApiError("The upstream returned an unexpected payload.")
+        error = payload.get("error")
         if error:
             # The upstream reports failures as HTTP 200 with an ``error`` STRING in
             # the body. That body is caller-influenceable (a hostile variant can
@@ -79,4 +82,5 @@ class ScoringClient(BaseHTTPClient):
             # Unknown error string from the model service: treat as not_found so the
             # caller reformulates rather than hammering the rate-limited API.
             raise DataNotFoundError("The upstream returned an error for the requested variant.")
-        return payload
+        result: dict[str, Any] = payload
+        return result

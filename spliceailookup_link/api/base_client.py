@@ -89,6 +89,14 @@ def _status_error_message(status: int) -> str:
     return f"Upstream rejected the request (HTTP {status})."
 
 
+def _decode_json(body: bytes) -> Any:
+    """Decode a 200 body; a non-JSON one is an upstream fault, never caller input."""
+    try:
+        return json.loads(body)
+    except ValueError as exc:
+        raise SpliceApiError("Upstream returned a response that is not valid JSON.") from exc
+
+
 class BaseHTTPClient:
     """Shared async httpx client with concurrency bounding and retry."""
 
@@ -130,6 +138,10 @@ class BaseHTTPClient:
         return self._client
 
     async def _acquire_slot(self, timeout: float) -> None:
+        if not self._semaphore.locked():
+            # A free slot never blocks, so an exhausted wait budget cannot refuse it.
+            await self._semaphore.acquire()
+            return
         try:
             await asyncio.wait_for(self._semaphore.acquire(), timeout=max(0.0, timeout))
         except TimeoutError as exc:
@@ -157,14 +169,18 @@ class BaseHTTPClient:
         """
         client = await self._ensure_client()
         loop = asyncio.get_running_loop()
-        queue_deadline = loop.time() + settings.QUEUE_WAIT_TIMEOUT
+        # Budget for time spent QUEUEING only: upstream calls take 30s+, so charging
+        # them here would refuse the retry of every slow failure as "saturated".
+        queue_budget: float = settings.QUEUE_WAIT_TIMEOUT
         delay = _BACKOFF_BASE_SECONDS
         last_exc: BaseException | None = None
         retries = settings.MAX_RETRIES if max_retries is None else max_retries
         extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
 
         for attempt in range(retries + 1):
-            await self._acquire_slot(timeout=max(0.0, queue_deadline - loop.time()))
+            queued_at = loop.time()
+            await self._acquire_slot(timeout=queue_budget)
+            queue_budget = max(0.0, queue_budget - (loop.time() - queued_at))
             try:
                 # Streamed, byte-capped read (fail-closed past the ceiling). The
                 # url-guard event hook validates every hop incl. redirects; its
@@ -173,7 +189,7 @@ class BaseHTTPClient:
                 body = await read_capped(
                     client, "GET", url, params=params, max_bytes=self._max_response_bytes, **extra
                 )
-                return json.loads(body)
+                return _decode_json(body)
             except httpx.HTTPStatusError as exc:
                 last_exc = exc
                 status = exc.response.status_code

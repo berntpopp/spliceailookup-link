@@ -15,7 +15,7 @@ from spliceailookup_link.mcp.envelope import latency_hint, rate_budget_snapshot
 from spliceailookup_link.mcp.errors import McpErrorContext, run_mcp_tool
 from spliceailookup_link.mcp.next_commands import cmd
 from spliceailookup_link.mcp.provenance import prediction_provenance
-from spliceailookup_link.mcp.shaping import shape_pangolin
+from spliceailookup_link.mcp.shaping import shape_pangolin, strongest_transcript
 from spliceailookup_link.mcp.tools._common import (
     mask_to_int,
     prepare_variant,
@@ -148,8 +148,9 @@ def register_pangolin_tools(mcp: FastMCP, *, service_factory: Callable[[], Splic
             shaped = shape_pangolin(payload, transcripts=transcripts, response_mode=response_mode)
             if prepared.consequence:
                 shaped["molecular_consequence"] = prepared.consequence
-            gene = shaped.get("gene") or (shaped.get("transcripts") or [{}])[0].get("gene")
-            gene_id = (shaped.get("transcripts") or [{}])[0].get("gene_id")
+            strongest = strongest_transcript(shaped.get("transcripts"))
+            gene = shaped.get("gene") or strongest.get("gene")
+            gene_id = strongest.get("gene_id")
             meta: dict[str, Any] = {
                 "cache": tele.cache,
                 "served_warm": is_served_warm(

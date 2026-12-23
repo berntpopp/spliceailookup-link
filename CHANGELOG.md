@@ -5,6 +5,21 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.4.3] - 2026-12-23
+
+### Fixed
+
+- Headlines, the minimal-mode `gene` and the combined `gene` name the transcript that carries the reported maximum delta. They used the first transcript, so a variant over two genes (or `transcripts='all'`) could read "no predicted splicing impact" beside a high score, or name the unaffected gene.
+- Overlapping genes with identical scores are no longer merged into one transcript block, which dropped the second gene.
+- A slow upstream failure no longer uses up the local queue budget: retries were refused as "Local concurrency limit saturated" although a slot was free.
+- A non-JSON or non-object HTTP 200 body is reported as `upstream_unavailable` (retryable), not as invalid caller input.
+- `_meta.cache` reports a refetch after cache expiry or eviction as a `miss`; it was reported as a warm `hit`.
+- An Ensembl fault in the nearest-transcript lookup is no longer cached for 24 hours.
+
+### Changed
+
+- Refreshed `uv.lock` and the CodeQL action pins.
+
 ## [4.4.2] - 2026-12-03
 
 ### Changed

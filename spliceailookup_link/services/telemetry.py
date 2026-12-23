@@ -1,10 +1,10 @@
 """Per-call telemetry for scoring (cache hit/miss + upstream timing + warmth).
 
-Hit/miss is decided at the score() boundary by membership in the service's
-set of already-computed keys, checked BEFORE the await. This is concurrency
-safe (distinct keys are independent; async_lru runs leaves in their own tasks,
-so a ContextVar set inside a leaf would not propagate back) and best-effort
-after TTL expiry / LRU eviction, which is acceptable for advisory telemetry.
+Hit/miss is decided at the score() boundary from the monotonic completion time
+cached with the payload: a fetch that completed before the call began was served
+from the cache. It therefore stays correct across TTL expiry and LRU eviction,
+and is concurrency safe (async_lru runs leaves in their own tasks, so a
+ContextVar set inside a leaf would not propagate back).
 """
 
 from __future__ import annotations

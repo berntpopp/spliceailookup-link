@@ -19,6 +19,7 @@ from spliceailookup_link.mcp.shaping import (
     Transcripts,
     shape_pangolin,
     shape_spliceai,
+    strongest_transcript,
 )
 from spliceailookup_link.mcp.tools._common import (
     mask_to_int,
@@ -190,8 +191,9 @@ async def predict_one(
         consequence = shaped_sai.pop("consequence", None)  # F4: lift, do not duplicate
         if shaped_sai.get("transcripts"):
             sai_top = shaped_sai["transcripts"][0]
-            gene = sai_top.get("gene")
-            gene_id = sai_top.get("gene_id")
+            strongest = strongest_transcript(shaped_sai["transcripts"])
+            gene = strongest.get("gene")
+            gene_id = strongest.get("gene_id")
         result["spliceai"] = shaped_sai
 
     if isinstance(pang_res, BaseException):
@@ -205,10 +207,11 @@ async def predict_one(
         pang_max = shaped_pang.get("max_delta_score")
         if shaped_pang.get("transcripts"):
             pang_top = shaped_pang["transcripts"][0]
-            if gene is None:
-                gene = pang_top.get("gene")
-            if gene_id is None:
-                gene_id = pang_top.get("gene_id")
+            strongest = strongest_transcript(shaped_pang["transcripts"])
+            # The headline names the gene behind the larger of the two model maxima.
+            if gene is None or (pang_max or 0.0) > (sai_max or 0.0):
+                gene = strongest.get("gene")
+                gene_id = strongest.get("gene_id")
         result["pangolin"] = shaped_pang
 
     # F13: threshold_basis is a static glossary string; emit it once (top-level

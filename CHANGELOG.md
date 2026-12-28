@@ -5,6 +5,15 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.4.4] - 2026-12-28
+
+### Changed
+
+- Migrated `docker/docker-compose.npm.yml` to GeneFoundry Deploy Contract Standard v1:
+  literal project name (`spliceailookup-link`), unified
+  `${GF_IMAGE:-${SPLICEAILOOKUP_LINK_IMAGE}}` image reference, and external proxy network
+  only (dropped single-service internal network).
+
 ## [4.4.3] - 2026-12-23
 
 ### Fixed

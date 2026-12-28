@@ -58,3 +58,23 @@ def test_release_compose_files_do_not_declare_user() -> None:
                 "(container_release.py validate-compose / ALLOWED_SERVICE_KEYS) "
                 "forbids `user` in release Compose files"
             )
+
+
+def test_npm_overlay_conforms_to_deploy_contract_v1() -> None:
+    release_config = json.loads((ROOT / "container-release.json").read_text(encoding="utf-8"))
+    assert release_config["service"]["deployed_compose_files"] == ["docker/docker-compose.npm.yml"]
+
+    raw_text = (ROOT / "docker" / "docker-compose.npm.yml").read_text(encoding="utf-8")
+    assert "!reset" not in raw_text
+    assert "!override" not in raw_text
+
+    compose = _load_compose(ROOT / "docker" / "docker-compose.npm.yml")
+    assert compose["name"] == "spliceailookup-link"
+
+    svc = compose["services"]["spliceailookup_link"]
+    assert svc["image"] == "${GF_IMAGE:-${SPLICEAILOOKUP_LINK_IMAGE}}"
+    assert "build" not in svc
+    assert "ports" not in svc
+    assert svc["networks"] == ["npm_proxy_network"]
+    assert list(compose["networks"]) == ["npm_proxy_network"]
+    assert compose["networks"]["npm_proxy_network"]["external"] is True
